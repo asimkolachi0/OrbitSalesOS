@@ -1,38 +1,29 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { createServerClient } from "@supabase/ssr";
+import { updateSession } from "@/lib/supabase/middleware";
 
 export async function middleware(request: NextRequest) {
-  let response = NextResponse.next({ request });
-  const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
+  const response = await updateSession(request);
+  const protectedRoute = request.nextUrl.pathname.startsWith("/dashboard") || request.nextUrl.pathname === "/";
+
+  if (protectedRoute) {
+    // Validate the current session server-side; never trust client-provided user data.
+    const { createServerClient } = await import("@supabase/ssr");
+    const { getSupabaseEnv } = await import("@/lib/env");
+    const { url, key } = getSupabaseEnv();
+    const supabase = createServerClient(url, key, {
       cookies: {
         getAll: () => request.cookies.getAll(),
-        setAll(cookiesToSet) {
-          cookiesToSet.forEach(({ name, value, options }) =>
-            response.cookies.set(name, value, options)
-          );
-        },
+        setAll: () => {},
       },
+    });
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) {
+      const login = new URL("/login", request.url);
+      login.searchParams.set("next", request.nextUrl.pathname);
+      return NextResponse.redirect(login);
     }
-  );
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  const protectedRoute = request.nextUrl.pathname.startsWith("/dashboard") ||
-    request.nextUrl.pathname === "/";
-  if (!user && protectedRoute) {
-    const login = new URL("/login", request.url);
-    login.searchParams.set("next", request.nextUrl.pathname);
-    return NextResponse.redirect(login);
   }
-
   return response;
 }
 
-export const config = {
-  matcher: ["/", "/dashboard/:path*"],
-};
+export const config = { matcher: ["/", "/dashboard/:path*"] };

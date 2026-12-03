@@ -1,13 +1,19 @@
 import { z } from "zod";
 
-const envSchema = z.object({
+const supabaseClientEnvSchema = z.object({
   NEXT_PUBLIC_SUPABASE_URL: z.string().url(),
-  NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().min(1),
-  SUPABASE_SERVICE_ROLE_KEY: z.string().min(1).optional(),
-  CENT_DEV_API_KEY: z.string().min(1).optional(),
-  CENT_DEV_API_BASE_URL: z.string().url().optional(),
-  CENT_DEV_MODEL: z.string().min(1).optional(),
-  NEXT_PUBLIC_APP_URL: z.string().url(),
-});
+  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: z.string().min(1).optional(),
+  // Compatibility with older Supabase projects that still use the anon key.
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().min(1).optional(),
+}).refine(
+  (values) => Boolean(values.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || values.NEXT_PUBLIC_SUPABASE_ANON_KEY),
+  { message: "Set NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY (recommended) or NEXT_PUBLIC_SUPABASE_ANON_KEY." }
+);
 
-export const env = envSchema.parse(process.env);
+export function getSupabaseEnv() {
+  const parsed = supabaseClientEnvSchema.parse(process.env);
+  return {
+    url: parsed.NEXT_PUBLIC_SUPABASE_URL,
+    key: parsed.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? parsed.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+  };
+}
